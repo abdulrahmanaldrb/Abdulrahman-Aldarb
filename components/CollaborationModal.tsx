@@ -2,7 +2,7 @@
 import * as React from 'react';
 import { Project, UserCredentials } from '../types';
 import { XMarkIcon, LoadingSpinner, TrashIcon, UserIcon } from './icons';
-import { useLanguage } from '../App';
+import { useApp } from '../context/AppContext';
 
 interface CollaborationModalProps {
   isOpen: boolean;
@@ -15,7 +15,7 @@ interface CollaborationModalProps {
 }
 
 const CollaborationModal: React.FC<CollaborationModalProps> = ({ isOpen, onClose, project, currentUser, onInvite, onRemove, showToast }) => {
-  const { t } = useLanguage();
+  const { t } = useApp();
   const [inviteEmail, setInviteEmail] = React.useState('');
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -25,27 +25,27 @@ const CollaborationModal: React.FC<CollaborationModalProps> = ({ isOpen, onClose
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
-    
+
     setIsLoading(true);
     setError('');
     try {
-        await onInvite(project, inviteEmail.trim());
-        showToast(t('toasts.invitationSent', { email: inviteEmail.trim() }));
-        setInviteEmail('');
+      await onInvite(project, inviteEmail.trim());
+      showToast(t('toasts.invitationSent', { email: inviteEmail.trim() }));
+      setInviteEmail('');
     } catch (err: any) {
-        setError(err.message || "Failed to send invitation.");
+      setError(err.message || "Failed to send invitation.");
     } finally {
-        setIsLoading(false);
+      setIsLoading(false);
     }
   };
 
   const handleRemove = async (userId: string) => {
     if (!window.confirm(t('modals.collaboration.removeConfirm'))) return;
     try {
-        await onRemove(project, userId);
-        showToast(t('toasts.collaboratorRemoved'));
+      await onRemove(project, userId);
+      showToast(t('toasts.collaboratorRemoved'));
     } catch (err: any) {
-        showToast(err.message || t('toasts.removeCollaboratorError'));
+      showToast(err.message || t('toasts.removeCollaboratorError'));
     }
   };
 
@@ -82,25 +82,26 @@ const CollaborationModal: React.FC<CollaborationModalProps> = ({ isOpen, onClose
             {Object.keys(project.collaborators).map((userId) => {
               const { email, role } = project.collaborators[userId];
               return (
-              <div key={userId} className="flex items-center justify-between bg-gray-100 dark:bg-gray-700/50 p-2 rounded-md">
-                <div className="flex items-center gap-2">
+                <div key={userId} className="flex items-center justify-between bg-gray-100 dark:bg-gray-700/50 p-2 rounded-md">
+                  <div className="flex items-center gap-2">
                     <UserIcon className="w-5 h-5 text-gray-500 dark:text-gray-400" />
                     <div>
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">{email}</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 capitalize">{role}</p>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white">{email}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 capitalize">{role}</p>
                     </div>
+                  </div>
+                  {role !== 'owner' && (
+                    <button
+                      onClick={() => handleRemove(userId)}
+                      className="p-1 text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
+                      title={t('modals.collaboration.removeTooltip')}
+                    >
+                      <TrashIcon className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
-                {role !== 'owner' && (
-                  <button 
-                    onClick={() => handleRemove(userId)}
-                    className="p-1 text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors" 
-                    title={t('modals.collaboration.removeTooltip')}
-                  >
-                    <TrashIcon className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            )})}
+              )
+            })}
           </div>
         </div>
       </div>

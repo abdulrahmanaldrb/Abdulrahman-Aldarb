@@ -1,6 +1,5 @@
 {
   "name": "9999I Web Page Builder",
   "description": "An intelligent and interactive web development assistant that allows users to create and modify complete websites through a chat interface. The AI translates natural language requests into HTML, CSS, and JavaScript, providing a live preview.",
-  "requestFramePermissions": [],
-  "majorCapabilities": []
+  "requestFramePermissions": []
 }

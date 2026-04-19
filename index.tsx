@@ -1,7 +1,7 @@
 // Fix: Changed React import to namespace import to resolve JSX type errors.
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
+import App from './MainApp';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
