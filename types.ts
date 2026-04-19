@@ -26,6 +26,7 @@ export interface ChatMessage {
   content: string;
   suggestions?: string[];
   attachedFiles?: ProjectFile[]; // For live streaming UI
+  images?: string[]; // Base64 strings or URLs
 }
 
 export interface SharePermissions {
@@ -38,6 +39,7 @@ export interface ShareData {
   permissions: SharePermissions;
   category: string;
   description: string;
+  coverImage?: string; // optional thumbnail/cover image URL
   submittedAt?: any; // For Firestore serverTimestamp
   reviewedAt?: any; // For Firestore serverTimestamp
 }
@@ -91,8 +93,14 @@ export interface Review {
 // Add a new type for the user profile page.
 export interface UserProfileData {
   email: string;
+  emailLower?: string; // normalized lowercase email for lookups
   createdAt: any; // Firestore serverTimestamp
   displayName?: string;
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  address?: string;
+  photoURL?: string;
   bio?: string;
   skills?: string[];
   website?: string;
@@ -107,6 +115,7 @@ export interface MarketplaceProject extends Project {
   creatorId: string;
   creatorEmail: string;
   approvedAt: any;
+  coverImage?: string; // propagated from shareData.coverImage
   // Add rating fields for marketplace display.
   averageRating?: number;
   reviewCount?: number;
@@ -129,24 +138,24 @@ export interface PendingProject extends Project {
 
 // Add types for feedback and reporting
 export interface Feedback {
-    id: string;
-    userId: string;
-    userEmail: string;
-    type: 'Bug Report' | 'Feature Request' | 'General Feedback';
-    message: string;
-    createdAt: any;
-    status: 'new' | 'in_progress' | 'resolved';
+  id: string;
+  userId: string;
+  userEmail: string;
+  type: 'Bug Report' | 'Feature Request' | 'General Feedback';
+  message: string;
+  createdAt: any;
+  status: 'new' | 'in_progress' | 'resolved';
 }
 
 export interface ReportedReview {
-    id: string; // ID of the report document itself
-    projectId: string;
-    projectName: string;
-    reviewId: string;
-    reviewContent: string;
-    reporterId: string;
-    reporterEmail: string;
-    reportedAt: any;
+  id: string; // ID of the report document itself
+  projectId: string;
+  projectName: string;
+  reviewId: string;
+  reviewContent: string;
+  reporterId: string;
+  reporterEmail: string;
+  reportedAt: any;
 }
 
 // Type for project invitations
@@ -184,6 +193,8 @@ export interface Announcement {
 // Add type for AI configuration
 export interface AIConfig {
   systemPrompt: string;
+  apiKey?: string;
+  model?: string;
 }
 
 // Add types for the new password reset chat feature
@@ -230,13 +241,38 @@ export interface TopProjectInfo {
   name: string;
   value: number;
   creatorEmail: string;
+  coverImage?: string;
+}
+
+export interface AdminKPIEntry {
+  label: string;
+  value: number;
+  delta?: number; // optional change vs previous period
 }
 
 export interface AdminAnalyticsData {
+  // KPIs
+  kpis: AdminKPIEntry[];
+
+  // Time series
   userGrowth: ChartDataPoint[];
   projectGrowth: ChartDataPoint[];
+  reportedReviewsMonthly: ChartDataPoint[];
+  resetRequestsMonthly: ChartDataPoint[];
+  visitorDaily: ChartDataPoint[];
+
+  // Distributions/top lists
   categoryDistribution: ChartDataPoint[];
   topRatedProjects: TopProjectInfo[];
   topDownloadedProjects: TopProjectInfo[];
   topClonedProjects: TopProjectInfo[];
 }
+
+// Console Log Type
+export interface ConsoleLog {
+  type: 'log' | 'warn' | 'error' | 'info';
+  message: string;
+  timestamp: number;
+}
+
+export type AdminView = 'dashboard' | 'user_projects' | 'project_viewer' | 'submissions' | 'reports' | 'password_requests' | 'analytics' | 'marketplace_mgmt' | 'feedback' | 'announcements' | 'ai_settings' | 'admin_logs';

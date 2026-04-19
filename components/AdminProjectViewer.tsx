@@ -7,7 +7,7 @@ import { Allotment } from 'allotment';
 import { Project, ChatMessage, ProjectFile } from '../types';
 // Fix: Renamed generateCode to generateCodeStream to match the exported function name.
 import { generateCodeStream } from '../services/geminiService';
-import { adminUpdateUserProject, approveSubmission, rejectSubmission } from '../services/firebaseService';
+import { adminUpdateUserProject, approveSubmission, rejectSubmission, adminLog } from '../services/firebaseService';
 
 import ChatPanel from './ChatPanel';
 import Workspace from './Workspace';
@@ -29,7 +29,7 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
     const [currentProject, setCurrentProject] = React.useState<Project>(project);
     const [isLoading, setIsLoading] = React.useState(false);
     const [isReviewActionLoading, setIsReviewActionLoading] = React.useState(false);
-    
+
     const [selectedFile, setSelectedFile] = React.useState<string | null>(null);
     const [previewPath, setPreviewPath] = React.useState<string | null>('index.html');
     const [previewRefreshKey, setPreviewRefreshKey] = React.useState(0);
@@ -54,7 +54,7 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
         setSelectedFile(fileToSelect);
         setPreviewPath(project.files.some(f => f.name === 'index.html') ? 'index.html' : null);
     }, [project]);
-    
+
     // --- Fullscreen ESC handler ---
     React.useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -65,7 +65,7 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isPreviewFullScreen]);
-    
+
     const handleNameSave = async () => {
         if (editingName.trim() && editingName.trim() !== currentProject.name) {
             await adminUpdateUserProject(currentProject.id, { name: editingName.trim() });
@@ -74,24 +74,32 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
         setIsEditingName(false);
     };
 
+    const [toast, setToast] = React.useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+
     const handleFileContentChange = async (fileName: string, newContent: string) => {
         const newFiles = currentProject.files.map(f => f.name === fileName ? { ...f, content: newContent } : f);
         setCurrentProject(p => ({ ...p, files: newFiles }));
-        await adminUpdateUserProject(currentProject.id, { files: newFiles });
+        try {
+            await adminUpdateUserProject(currentProject.id, { files: newFiles });
+            await adminLog('admin_update_project_files', { projectId: currentProject.id, fileName });
+            setToast({ message: 'File saved.', type: 'success' });
+        } catch (e) {
+            setToast({ message: 'Failed to save file.', type: 'error' });
+        }
     };
 
-    const handleSubmitPrompt = async (prompt: string) => {
+    const handleSubmitPrompt = async (prompt: string, images?: string[]) => {
         setIsLoading(true);
-        const userMessage: ChatMessage = { role: 'user', content: `(Admin) ${prompt}` };
-        
+        const userMessage: ChatMessage = { role: 'user', content: `(Admin) ${prompt}`, images };
+
         const optimisticChatHistory = [...currentProject.chatHistory, userMessage];
         setCurrentProject(p => ({ ...p, chatHistory: optimisticChatHistory }));
 
         try {
             // Fix: Use generateCodeStream and provide a no-op callback for streaming updates.
             // Fix: Add missing AbortSignal argument to generateCodeStream call.
-            const response = await generateCodeStream(prompt, currentProject.files, currentProject.chatHistory, 'en', () => {}, new AbortController().signal);
-            
+            const response = await generateCodeStream(prompt, currentProject.files, currentProject.chatHistory, 'en', () => { }, new AbortController().signal, images);
+
             let modelContent = '';
             const { answer, plan, summary, footer } = response.responseMessage;
 
@@ -110,16 +118,16 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
                 content: modelContent,
                 suggestions: response.responseMessage.suggestions,
             };
-            
+
             const finalProjectState = {
                 ...currentProject,
                 files: response.files,
                 chatHistory: [...optimisticChatHistory, modelMessage],
             };
-            
-            await adminUpdateUserProject(currentProject.id, { 
-                files: response.files, 
-                chatHistory: finalProjectState.chatHistory 
+
+            await adminUpdateUserProject(currentProject.id, {
+                files: response.files,
+                chatHistory: finalProjectState.chatHistory
             });
             setCurrentProject(finalProjectState);
 
@@ -136,37 +144,44 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
             setIsLoading(false);
         }
     };
-    
-     const handleDownload = async () => {
+
+    const handleDownload = async () => {
         const zip = new JSZip();
         currentProject.files.forEach((file: ProjectFile) => {
             zip.file(file.name, file.content);
         });
         const blob = await zip.generateAsync({ type: 'blob' });
         saveAs(blob, `${currentProject.name.replace(/\s+/g, '_')}.zip`);
+        try { await adminLog('download_project_zip', { projectId: currentProject.id }); } catch { }
     };
-    
+
     const handleApproval = async () => {
         setIsReviewActionLoading(true);
         try {
             // Fix: Removed extra userId argument to match approveSubmission signature.
             await approveSubmission(currentProject);
+            await adminLog('approve_submission', { projectId: currentProject.id });
+            setToast({ message: 'Project approved and published.', type: 'success' });
             onBack();
         } catch (error) {
             console.error("Failed to approve submission", error);
+            setToast({ message: 'Failed to approve submission.', type: 'error' });
         } finally {
             setIsReviewActionLoading(false);
         }
     };
-    
+
     const handleRejection = async () => {
         setIsReviewActionLoading(true);
         try {
             // Fix: Removed extra userId argument to match rejectSubmission signature.
             await rejectSubmission(currentProject.id);
+            await adminLog('reject_submission', { projectId: currentProject.id });
+            setToast({ message: 'Submission rejected.', type: 'success' });
             onBack();
         } catch (error) {
             console.error("Failed to reject submission", error);
+            setToast({ message: 'Failed to reject submission.', type: 'error' });
         } finally {
             setIsReviewActionLoading(false);
         }
@@ -176,6 +191,11 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
 
     return (
         <main className="flex h-screen bg-white dark:bg-gray-900 text-gray-900 dark:text-white">
+            {toast && (
+                <div className={`fixed top-4 right-4 z-[60] px-4 py-2 rounded shadow-lg ${toast.type === 'success' ? 'bg-green-600 text-white' : toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-gray-800 text-white'}`} onAnimationEnd={() => setToast(null)}>
+                    {toast.message}
+                </div>
+            )}
             <div className={`w-[30%] max-w-[500px] min-w-[350px] flex-shrink-0 border-r border-gray-200 dark:border-gray-700 ${isPreviewFullScreen ? 'hidden' : 'flex'}`}>
                 <ChatPanel
                     messages={currentProject.chatHistory}
@@ -185,19 +205,19 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
                     // Fix: Added missing onFileSelect prop.
                     onFileSelect={handleFileSelectFromChat}
                     activeProjectName={currentProject.name}
-                    onOpenDrawerRequest={() => {}}
-                    onLogout={() => {}} // No-op for admin
+                    onOpenDrawerRequest={() => { }}
+                    onLogout={() => { }} // No-op for admin
                     userEmail={userEmail}
                     isChatDisabled={false}
-                    onCritiqueRequest={() => {}}
+                    onCritiqueRequest={() => { }}
                     // Fix: Add missing onStopGeneration prop to ChatPanel.
-                    onStopGeneration={() => {}}
+                    onStopGeneration={() => { }}
                 />
             </div>
             <div className={`flex-1 flex flex-col min-w-0 ${isPreviewFullScreen ? 'fixed inset-0 z-40' : ''}`}>
-                 <header className="flex-shrink-0 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between pr-4 h-[49px]">
+                <header className="flex-shrink-0 bg-gray-100 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between pr-4 h-[49px]">
                     <div className="flex items-center">
-                         <button onClick={onBack} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-md transition-colors m-2">
+                        <button onClick={onBack} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-md transition-colors m-2">
                             <ArrowLeftIcon className="w-4 h-4" />
                             <span>Back</span>
                         </button>
@@ -216,20 +236,20 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
                                 <h2 className="text-md font-semibold text-gray-900 dark:text-white truncate" title={currentProject.name}>{currentProject.name}</h2>
                             )}
                             <button onClick={() => setIsEditingName(p => !p)} className="p-1 rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-300 dark:hover:bg-gray-600">
-                                <PencilIcon className="w-4 h-4"/>
+                                <PencilIcon className="w-4 h-4" />
                             </button>
                         </div>
                     </div>
-                    
+
                     <div className="flex items-center">
                         <div className="flex items-center">
-                            <button 
+                            <button
                                 onClick={() => setActiveTab('code')}
                                 className={`px-4 py-2 text-sm font-medium transition-colors h-[48px] ${activeTab === 'code' && !isPreviewFullScreen ? 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-300/50 dark:hover:bg-gray-700/50'}`}
                             >
                                 Code
                             </button>
-                            <button 
+                            <button
                                 onClick={() => setActiveTab('preview')}
                                 className={`px-4 py-2 text-sm font-medium transition-colors h-[48px] ${(activeTab === 'preview' || isPreviewFullScreen) ? 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-300/50 dark:hover:bg-gray-700/50'}`}
                             >
@@ -237,21 +257,21 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
                             </button>
                         </div>
                     </div>
-                    
-                    
+
+
                     {isApprovalMode ? (
                         <div className="flex items-center gap-2">
-                             <button onClick={handleRejection} disabled={isReviewActionLoading} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-red-600 hover:bg-red-700 text-white rounded-md transition-colors disabled:opacity-50">
-                                {isReviewActionLoading ? <LoadingSpinner className="w-4 h-4"/> : <XMarkIcon className="w-4 h-4" />}
+                            <button onClick={handleRejection} disabled={isReviewActionLoading} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-red-600 hover:bg-red-700 text-white rounded-md transition-colors disabled:opacity-50">
+                                {isReviewActionLoading ? <LoadingSpinner className="w-4 h-4" /> : <XMarkIcon className="w-4 h-4" />}
                                 Reject
                             </button>
-                             <button onClick={handleApproval} disabled={isReviewActionLoading} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors disabled:opacity-50">
-                                {isReviewActionLoading ? <LoadingSpinner className="w-4 h-4"/> : <CheckIcon className="w-4 h-4" />}
+                            <button onClick={handleApproval} disabled={isReviewActionLoading} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-green-600 hover:bg-green-700 text-white rounded-md transition-colors disabled:opacity-50">
+                                {isReviewActionLoading ? <LoadingSpinner className="w-4 h-4" /> : <CheckIcon className="w-4 h-4" />}
                                 Approve
                             </button>
                         </div>
                     ) : (
-                         <button 
+                        <button
                             onClick={handleDownload}
                             className="flex items-center gap-2 px-3 py-1.5 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 rounded-md transition-colors"
                         >
@@ -259,12 +279,12 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
                             Download
                         </button>
                     )}
-                 </header>
+                </header>
                 <div className="flex-1 min-h-0 bg-gray-100 dark:bg-gray-800">
                     <Allotment>
-                         {(activeTab === 'code' && !isPreviewFullScreen) && (
+                        {(activeTab === 'code' && !isPreviewFullScreen) && (
                             <Allotment.Pane minSize={300}>
-                                <Workspace 
+                                <Workspace
                                     files={currentProject?.files || []}
                                     onFileSelect={setSelectedFile}
                                     selectedFile={selectedFile}
@@ -272,18 +292,18 @@ const AdminProjectViewer: React.FC<AdminProjectViewerProps> = ({ project, userId
                                     readOnly={false}
                                 />
                             </Allotment.Pane>
-                         )}
-                         {(activeTab === 'preview' || isPreviewFullScreen) && (
+                        )}
+                        {(activeTab === 'preview' || isPreviewFullScreen) && (
                             <Allotment.Pane minSize={300}>
-                                <Preview 
+                                <Preview
                                     files={currentProject?.files || []}
                                     currentPath={previewPath}
                                     iframeRef={iframeRef}
                                     refreshKey={previewRefreshKey}
                                     isMobile={isPreviewMobile}
                                 />
-                             </Allotment.Pane>
-                         )}
+                            </Allotment.Pane>
+                        )}
                     </Allotment>
                 </div>
             </div>
