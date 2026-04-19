@@ -9,26 +9,22 @@ interface WorkspaceProps {
   onFileSelect: (fileName: string) => void;
   selectedFile: string | null;
   onFileContentChange: (fileName: string, newContent: string) => void;
-  onCreateFile?: (fileName: string) => void;
-  onDeleteFile?: (fileName: string) => void;
   readOnly?: boolean;
 }
 
-const Workspace: React.FC<WorkspaceProps> = ({ files = [], onFileSelect, selectedFile, onFileContentChange, onCreateFile, onDeleteFile, readOnly = false }) => {
-  // Guard against invalid files prop
-  const validFiles = Array.isArray(files) ? files : [];
+const Workspace: React.FC<WorkspaceProps> = ({ files, onFileSelect, selectedFile, onFileContentChange, readOnly = false }) => {
   const [explorerWidth, setExplorerWidth] = React.useState(250);
   const isResizing = React.useRef(false);
   const workspaceRef = React.useRef<HTMLDivElement>(null);
 
-  const activeFile = validFiles.find(f => f.name === selectedFile);
+  const activeFile = files.find(f => f.name === selectedFile);
 
   const handleSave = (newContent: string) => {
     if (activeFile) {
       onFileContentChange(activeFile.name, newContent);
     }
   };
-
+  
   const handleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
     isResizing.current = true;
@@ -37,7 +33,7 @@ const Workspace: React.FC<WorkspaceProps> = ({ files = [], onFileSelect, selecte
   React.useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizing.current || !workspaceRef.current) return;
-
+      
       const parentRect = workspaceRef.current.getBoundingClientRect();
       const newWidth = e.clientX - parentRect.left;
 
@@ -63,26 +59,18 @@ const Workspace: React.FC<WorkspaceProps> = ({ files = [], onFileSelect, selecte
   return (
     <div ref={workspaceRef} className="flex h-full w-full">
       <div style={{ width: `${explorerWidth}px` }} className="h-full flex-shrink-0">
-        <FileExplorer
-          files={validFiles}
-          selectedFile={selectedFile}
-          onSelectFile={onFileSelect}
-          onCreateFile={onCreateFile}
-          onDeleteFile={onDeleteFile}
-          readOnly={readOnly}
-        />
+        <FileExplorer files={files} selectedFile={selectedFile} onSelectFile={onFileSelect} />
       </div>
-      <div
+      <div 
         onMouseDown={handleMouseDown}
         className="w-1.5 bg-gray-200 dark:bg-gray-700 cursor-col-resize hover:bg-blue-600 transition-colors flex-shrink-0"
       ></div>
       <div className="flex-1 h-full min-w-0">
         {activeFile ? (
-          <CodeEditor
-            content={activeFile.content}
+          <CodeEditor 
+            content={activeFile.content} 
             onSave={handleSave}
             readOnly={readOnly}
-            fileName={activeFile.name}
           />
         ) : (
           <div className="flex items-center justify-center h-full text-gray-500 bg-[#1e1e1e]">

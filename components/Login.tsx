@@ -1,218 +1,132 @@
 // components/Login.tsx
-import React, { useState } from 'react';
-import { useApp } from '../context/AppContext';
-import * as authService from '../services/authService';
-import { EyeIcon, EyeSlashIcon, GoogleIcon } from './icons';
+
+// Fix: Changed React import to namespace import to resolve JSX type errors.
+import * as React from 'react';
+import { ModelIcon } from './icons';
+import { AuthResponse } from '../services/authService';
 import PasswordResetChatModal from './PasswordResetChatModal';
+import { useLanguage } from '../App';
+
+type AuthMode = 'signin' | 'signup';
 
 interface LoginProps {
-  onLogin: (email: string, password: string) => Promise<any>;
-  onSignUp?: (email: string, password: string) => Promise<any>;
+  onLogin: (email: string, pass: string) => Promise<AuthResponse>;
+  onSignUp: (email: string, pass: string) => Promise<AuthResponse>;
 }
 
 const Login: React.FC<LoginProps> = ({ onLogin, onSignUp }) => {
-  const { t } = useApp();
-  const [isSignUp, setIsSignUp] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showResetModal, setShowResetModal] = useState(false);
+  const { t } = useLanguage();
+  const [mode, setMode] = React.useState<AuthMode>('signin');
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const [error, setError] = React.useState<string | null>(null);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [isResetModalOpen, setIsResetModalOpen] = React.useState(false);
+
+  const clearForm = () => {
+    setEmail('');
+    setPassword('');
+    setError(null);
+  };
+
+  const toggleMode = () => {
+    setMode(prev => prev === 'signin' ? 'signup' : 'signin');
+    clearForm();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-
-    if (!email || !password) {
+    if (!email.trim() || !password.trim()) {
       setError(t('auth.emptyFields'));
       return;
     }
-
+    setError(null);
     setIsLoading(true);
-    try {
-      if (isSignUp) {
-        if (onSignUp) {
-          await onSignUp(email, password);
-        } else {
-          await authService.signUp(email, password);
-        }
-      } else {
-        await onLogin(email, password);
-      }
-    } catch (err: any) {
-      console.error(err);
-      let errorMessage = t('common.error');
-      if (err.code === 'auth/email-already-in-use') {
-        errorMessage = 'Email already in use.';
-      } else if (err.code === 'auth/invalid-email') {
-        errorMessage = 'Invalid email address.';
-      } else if (err.code === 'auth/weak-password') {
-        errorMessage = 'Password should be at least 6 characters.';
-      } else if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
-        errorMessage = 'Invalid email or password.';
-      } else if (err.message) {
-        errorMessage = err.message;
-      }
-      setError(errorMessage);
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
-  const handleGoogleLogin = async () => {
-    setError('');
-    setIsLoading(true);
-    try {
-      await authService.signInWithGoogle();
-      onLogin();
-    } catch (err: any) {
-      console.error(err);
-      setError(t('common.error'));
-    } finally {
-      setIsLoading(false);
+    let response: AuthResponse;
+    if (mode === 'signin') {
+        response = await onLogin(email, password);
+    } else {
+        response = await onSignUp(email, password);
     }
+    
+    if (!response.success) {
+        setError(response.message || t('common.error'));
+    }
+
+    setIsLoading(false);
   };
+  
+  const title = mode === 'signin' ? t('auth.welcomeBack') : t('auth.createAccount');
+  const buttonText = mode === 'signin' ? t('auth.signIn') : t('auth.signUp');
+  const switchText = mode === 'signin' ? t('auth.dontHaveAccount') : t('auth.alreadyHaveAccount');
+  const switchLinkText = mode === 'signin' ? t('auth.signUp') : t('auth.signIn');
 
   return (
-    <div className="h-screen w-full flex items-center justify-center bg-[#0f172a] font-cairo relative">
-
-      <div className="w-full max-w-md p-8 relative z-10">
-        <div className="text-center mb-10">
-          <div className="w-20 h-20 bg-gradient-to-br from-blue-600 to-purple-600 rounded-2xl mx-auto mb-6 flex items-center justify-center shadow-2xl shadow-blue-500/20">
-            <svg className="w-10 h-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-            </svg>
+    <>
+    <div className="fixed inset-0 bg-gray-100 dark:bg-gray-900 z-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm p-8 bg-white dark:bg-gray-800 rounded-lg shadow-2xl border border-gray-200 dark:border-gray-700">
+        <div className="flex flex-col items-center mb-6">
+          <div className="p-3 bg-gray-100 dark:bg-gray-700 rounded-full mb-4">
+             <ModelIcon className="w-10 h-10 text-green-500 dark:text-green-400" />
           </div>
-          <h1 className="text-4xl font-bold text-white mb-3 tracking-tight">
-            {isSignUp ? t('auth.createAccount') : t('auth.welcomeBack')}
-          </h1>
-          <p className="text-gray-400 text-lg">
-            {t('auth.enterCredentials')}
-          </p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{title}</h1>
         </div>
-
-        <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 shadow-2xl">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2 ml-1">
-                {t('auth.emailLabel')}
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-5 py-4 bg-gray-800 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all duration-200"
-                placeholder="name@example.com"
-                dir="ltr"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2 ml-1">
+        <form onSubmit={handleSubmit} noValidate>
+          {error && <p className="bg-red-500/10 dark:bg-red-500/20 text-red-600 dark:text-red-400 text-sm p-3 rounded-md mb-4 text-center">{error}</p>}
+          <div className="mb-4">
+            <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {t('auth.emailLabel')}
+            </label>
+            <input
+              type="email"
+              id="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-md p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none border border-gray-300 dark:border-gray-600 placeholder-gray-500 dark:placeholder-gray-500"
+              required
+              autoComplete="email"
+            />
+          </div>
+           <div className="mb-4">
+             <div className="flex justify-between items-center mb-2">
+                <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                 {t('auth.passwordLabel')}
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-5 py-4 bg-gray-800 border border-gray-700 rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all duration-200"
-                  placeholder="••••••••"
-                  dir="ltr"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-white transition-colors"
-                >
-                  {showPassword ? <EyeSlashIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
-                </button>
-              </div>
-              {!isSignUp && (
-                <div className="flex justify-end mt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowResetModal(true)}
-                    className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
-                  >
-                    {t('auth.forgotPassword')}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {error && (
-              <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl flex items-center gap-3 text-red-400 text-sm animate-shake">
-                <svg className="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-lg shadow-blue-500/25 transform transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
-            >
-              {isLoading ? (
-                <div className="flex items-center justify-center gap-2">
-                  <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                  {t('auth.processing')}
-                </div>
-              ) : (
-                isSignUp ? t('auth.signUp') : t('auth.signIn')
-              )}
-            </button>
-          </form>
-
-          <div className="mt-8">
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-700"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-4 bg-[#0f172a] text-gray-400 rounded-full border border-gray-800">
-                  {t('auth.orContinueWith')}
-                </span>
-              </div>
-            </div>
-
-            <button
-              onClick={handleGoogleLogin}
-              disabled={isLoading}
-              className="mt-6 w-full py-3.5 bg-white text-gray-900 font-semibold rounded-xl hover:bg-gray-50 transition-all duration-200 flex items-center justify-center gap-3 shadow-lg transform hover:scale-[1.02] active:scale-[0.98]"
-            >
-              <GoogleIcon className="w-5 h-5" />
-              <span>Google</span>
-            </button>
+                </label>
+                {mode === 'signin' && (
+                    <button type="button" onClick={() => setIsResetModalOpen(true)} className="text-xs text-blue-500 dark:text-blue-400 hover:underline">{t('auth.forgotPassword')}</button>
+                )}
+             </div>
+            <input
+              type="password"
+              id="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-md p-3 focus:ring-2 focus:ring-blue-500 focus:outline-none border border-gray-300 dark:border-gray-600 placeholder-gray-500 dark:placeholder-gray-500"
+              required
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+            />
           </div>
-
-          <div className="mt-8 text-center">
-            <p className="text-gray-400">
-              {isSignUp ? t('auth.alreadyHaveAccount') : t('auth.dontHaveAccount')}{' '}
-              <button
-                onClick={() => {
-                  setIsSignUp(!isSignUp);
-                  setError('');
-                }}
-                className="text-blue-400 hover:text-blue-300 font-semibold hover:underline transition-all"
-              >
-                {isSignUp ? t('auth.signIn') : t('auth.signUp')}
-              </button>
-            </p>
-          </div>
-        </div>
+          <button
+            type="submit"
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-md transition-colors disabled:opacity-50 flex items-center justify-center mt-6"
+            disabled={isLoading}
+          >
+            {isLoading ? t('auth.processing') : buttonText}
+          </button>
+        </form>
+         <p className="text-sm text-gray-500 dark:text-gray-400 mt-6 text-center">
+            {switchText}{' '}
+            <button onClick={toggleMode} className="font-medium text-blue-500 dark:text-blue-400 hover:underline">
+                {switchLinkText}
+            </button>
+        </p>
       </div>
-
-      {showResetModal && (
-        <PasswordResetChatModal onClose={() => setShowResetModal(false)} />
-      )}
     </div>
+    {isResetModalOpen && <PasswordResetChatModal onClose={() => setIsResetModalOpen(false)} />}
+    </>
   );
 };
 
